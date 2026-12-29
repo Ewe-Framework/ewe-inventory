@@ -12,6 +12,7 @@ Config.Items = {
     -- Consume removes one item and sends the ewe-inventory:consumed event to other resources.
     ['apple'] = {
         Label = 'Apple',
+        Image = 'apple.png',
         Description = 'A fresh apple.',
         Width = 1, Height = 1,
         Stackable = true, MaxStack = 10,
@@ -39,6 +40,7 @@ Config.Items = {
     },
     ['laptop'] = {
         Label = 'Laptop',
+        Image = 'laptop.png',
         Width = 2, Height = 2,
     },
 
@@ -47,11 +49,13 @@ Config.Items = {
     -- Each slot accepts only the listed item IDs.
     ['sim_card'] = {
         Label = 'SIM card',
+        Image = 'sim_card.png',
         Width = 1, Height = 1,
         Public = {'number', 'provider'},
     },
     ['cellphone'] = {
         Label = 'Cellphone',
+        Image = 'cellphone.png',
         Width = 1, Height = 2,
         Serial = true,
         Defaults = {battery = 100},
