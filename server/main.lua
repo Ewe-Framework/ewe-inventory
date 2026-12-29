@@ -12,10 +12,50 @@ local function personal(src)
     if admins[src] then return canManage(src,admins[src]) and I.players[admins[src]] end
     return I.players[src]
 end
-local function close(src)
+-- Track the physical vehicle separately from the inventory key. A vehicle can
+-- be re-registered or removed while its inventory is being viewed.
+local trunks,viewing={},{}
+local function setTrunk(src,spec)
+    local vehicle=spec and spec.part=='trunk' and spec.vehicle or nil
+    local previous=viewing[src]
+    if previous==vehicle then return end
+    if previous then
+        viewing[src]=nil
+        local trunk=trunks[previous]
+        trunk.count=trunk.count-1
+        if trunk.count==0 then
+            trunks[previous]=nil
+            I.core:CloseVehicleDoor(previous,trunk.door)
+        end
+    end
+    if not vehicle then return end
+    local trunk=trunks[vehicle]
+    if not trunk then
+        trunk={door=spec.front and 4 or 5,count=0}
+        if not I.core:OpenVehicleDoor(vehicle,trunk.door) then return end
+        trunks[vehicle]=trunk
+    end
+    viewing[src]=vehicle
+    trunk.count=trunk.count+1
+end
+local function clearView(src)
     I.views[src],admins[src]=nil,nil
+    setTrunk(src,nil)
+end
+local function close(src)
+    clearView(src)
     send(src,'close')
 end
+AddEventHandler('entityRemoved',function(vehicle)
+    if not trunks[vehicle] then return end
+    trunks[vehicle]=nil
+    for src,current in pairs(viewing) do
+        if current==vehicle then
+            viewing[src]=nil
+            close(src)
+        end
+    end
+end)
 local function public(g)
     local out={id=g.id,w=g.w,h=g.h,items={},rev=g.rev,player=g.player,slots=g.slots,accepts=g.accepts}
     for _,v in ipairs(g.items) do
@@ -44,7 +84,9 @@ local function refresh(src)
         ext=public(I.cache[key])
         ext.label=I.spec[key].label
     end
-    send(src,'view',public(I.cache[id]),ext,admins[src] and GetPlayerName(admins[src]))
+    setTrunk(src,I.spec[key])
+    local net=viewing[src] and NetworkGetNetworkIdFromEntity(viewing[src])
+    send(src,'view',public(I.cache[id]),ext,admins[src] and GetPlayerName(admins[src]),net)
 end
 local function equipment(src,r,reset)
     local list={}
@@ -136,7 +178,7 @@ guard('admin',function(src,target,account)
     check(I.int(target) and account and I.core:GetAccountId(target)==account and canManage(src,target),'DENIED')
     open(src,nil,target)
 end)
-guard('close',function(src) I.views[src],admins[src]=nil,nil end,0)
+guard('close',clearView,0)
 local function usable(v)
     local d=check(I.defs[v.name],'UNKNOWN')
     check(not v.meta.expires or v.meta.expires>os.time(),'EXPIRED')
@@ -268,7 +310,8 @@ AddEventHandler('ewe:player:leaving',function(src)
     local key=I.players[src]
     if not key then return end
     for other,target in pairs(admins) do if target==src then close(other) end end
-    I.players[src],I.views[src],admins[src],limits[src],drawn[src]=nil,nil,nil,nil,nil
+    clearView(src)
+    I.players[src],limits[src],drawn[src]=nil,nil,nil
     local r=I.cache[key]
     local vest=I.equipped(r,'armour')
     local last=vest and vest.meta.armour
@@ -285,6 +328,9 @@ AddEventHandler('ewe:player:leaving',function(src)
 end)
 AddEventHandler('onResourceStop',function(owner)
     if owner==GetCurrentResourceName() then
+        if GetResourceState('ewe-core')=='started' then
+            for vehicle,trunk in pairs(trunks) do I.core:CloseVehicleDoor(vehicle,trunk.door) end
+        end
         for src in pairs(I.players) do Player(src).state:set('eweHolster',false,true) end
     end
 end)

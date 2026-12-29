@@ -1,6 +1,8 @@
 local I,C=Inventory,Config
 local vehicles,models,drops={},{},{}
 local boxes={}
+local stashes,visible={},{}
+local stashesChanged=false
 local boxModel=joaat(C.DropModel)
 local dropsChanged=false
 local T=InventoryLocales[C.Language] or InventoryLocales['en-NZ']
@@ -24,6 +26,11 @@ local function register(d,owner,stash)
     I.spec[id]={w=d.Width,h=d.Height,label=d.Label or id,coords=d.Coords,entity=d.Entity,
         distance=d.Distance or 2.0,bucket=d.Bucket or (d.Coords and 0),access=d.Access,owner=owner,stash=stash,
         accepts=d.Accepts,maxWeight=d.MaxWeight,persist=d.Persistent~=false}
+    local interactive=#C.Interactions>0 and stash and d.Interaction~=false and (d.Coords or d.Entity)
+    if stashes[id] or interactive then
+        stashes[id]=interactive and I.spec[id] or nil
+        stashesChanged=true
+    end
     return id
 end
 exports('RegisterStash',function(d) return register(d,GetInvokingResource(),true) end)
@@ -62,7 +69,13 @@ AddEventHandler('entityRemoved',function(v)
         boxes[v],drop.box,drop.net=nil,nil,nil
         return
     end
-    for _,s in pairs(I.spec) do if s.entity==v then s.disabled=true end end
+    for key,s in pairs(I.spec) do
+        if s.entity==v then
+            s.disabled=true
+            stashes[key]=nil
+            stashesChanged=true
+        end
+    end
     local info=vehicles[v]
     if not info then return end
     vehicles[v]=nil
@@ -96,7 +109,9 @@ function I.allowed(src,key)
             local diff=pos-GetEntityCoords(v)
             local h=math.rad(GetEntityHeading(v))
             local along=(diff.y*math.cos(h)-diff.x*math.sin(h))*(s.front and 1 or -1)
-            if #diff>5.0 or along<0.25 or math.abs(diff.x*math.cos(h)+diff.y*math.sin(h))>2.4 then return false end
+            -- OneSync gives us the vehicle origin. The client also checks the exact latch.
+            local lateral=math.abs(diff.x*math.cos(h)+diff.y*math.sin(h))
+            if #diff>5.0 or along<0.25 or lateral>math.min(2.4,C.TrunkDistance+0.25) then return false end
         end
     elseif s.stash then
         if s.entity and (not DoesEntityExist(s.entity) or GetEntityRoutingBucket(s.entity)~=bucket) then return false end
@@ -173,6 +188,37 @@ function I.updateDrop(key)
     end
 end
 
+-- Only send nearby target metadata. Inventory contents and access checks stay on the server.
+local function sendStashes(src)
+    local p=point(src)
+    if not p then return end
+    local bucket=GetPlayerRoutingBucket(src)
+    local previous=visible[src] or {}
+    local current,list,changed={},{},false
+    for key,s in pairs(stashes) do
+        local entity=s.entity
+        if (not s.bucket or s.bucket==bucket) and
+            (not entity or (DoesEntityExist(entity) and GetEntityRoutingBucket(entity)==bucket)) then
+            local pos=entity and GetEntityCoords(entity) or s.coords
+            local coords=vector3(pos.x,pos.y,pos.z)
+            if #(p-coords)<math.max(30,s.distance+5) then
+                local net=entity and NetworkGetNetworkIdFromEntity(entity)
+                if not entity or (net and net~=0) then
+                    current[key]=s
+                    if previous[key]~=s then changed=true end
+                    list[key]={net=net,pos=not entity and coords or nil,label=s.label,distance=s.distance}
+                end
+            end
+        end
+    end
+    for key in pairs(previous) do if not current[key] then changed=true end end
+    if changed then
+        visible[src]=current
+        TriggerClientEvent('ewe-inventory:stashes',src,list)
+    end
+end
+AddEventHandler('ewe:player:leaving',function(src) visible[src]=nil end)
+
 function I.sendDrops(src)
     local list={}
     local p=point(src)
@@ -185,10 +231,15 @@ function I.sendDrops(src)
     TriggerClientEvent('ewe-inventory:drops',src,list)
 end
 CreateThread(function()
-    local nextScan=0
+    local nextScan,nextStashScan=0,0
     while true do
         Wait(250)
         local now=GetGameTimer()
+        if stashesChanged or (next(stashes) and now>=nextStashScan) then
+            stashesChanged=false
+            nextStashScan=now+1500
+            for src in pairs(I.players) do sendStashes(src) end
+        end
         local scan=next(drops) and now>=nextScan
         if scan then
             nextScan=now+2500
@@ -208,7 +259,12 @@ AddEventHandler('onResourceStop',function(owner)
         for _,drop in pairs(drops) do removeBox(drop) end
         return
     end
-    for _,s in pairs(I.spec) do if s.owner==owner then s.disabled=true end end
+    for key,s in pairs(I.spec) do
+        if s.owner==owner then
+            s.disabled=true
+            if stashes[key] then stashes[key]=nil; stashesChanged=true end
+        end
+    end
     for v,info in pairs(vehicles) do
         if info.owner==owner then info.access=function() return false end end
     end

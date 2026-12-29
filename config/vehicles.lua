@@ -2,6 +2,9 @@
 Config = Config or {}
 
 -- Vehicle Storage
+-- Maximum distance in metres from the trunk interaction, including front storage.
+Config.TrunkDistance = 1.5
+
 -- Width and Height are measured in grid cells. Omit a compartment to disable it.
 -- Existing saved compartments keep their original dimensions.
 -- The server uses the vehicle type unless the model is listed in Config.Models below.

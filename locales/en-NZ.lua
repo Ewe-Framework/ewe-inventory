@@ -4,7 +4,7 @@ InventoryLocales['en-NZ']={
     unequip='Unequip',open='Open',give='Give',drop='Drop',split='Split',inspect='Inspect',
     close='Close',search='Search items',empty='Empty',transfer='Quick transfer',
     rotate='Rotate',actions='Actions',amount='Quantity',player='Player ID',confirm='Confirm',
-    cancel='Cancel',near='Open storage',glovebox='Glovebox',trunk='Trunk',ground='Ground',
+    cancel='Cancel',near='Open storage',openTrunk='Open trunk inventory',openStash='Open %s',glovebox='Glovebox',trunk='Trunk',ground='Ground',
     giveItem='Add item',remove='Remove',name='Item name',unavailable='Unavailable',
     DENIED='Storage unavailable or out of reach.',FULL='There is no room for that item.',
     INVALID='That item cannot go there.',STALE='Inventory changed. Please try again.',

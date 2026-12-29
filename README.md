@@ -8,7 +8,7 @@ On startup, sql/schema.sql creates ewe_inventories and ewe_inventory_logs if abs
 
 Inventory uses ewe-ui for the right-click menu, input forms, confirmations and full item inspection. The grid, drag preview and hover tooltip render in the inventory window. Escape dismisses the shared UI first. If inventory contents change while a form is open, review the new contents and repeat the action.
 
-- TAB opens pockets and equipment, plus the glovebox when seated in a supported vehicle. E opens nearby ground storage or the trunk at the correct end of a vehicle. Rebind these in FiveM key bindings.
+- TAB opens pockets and equipment, plus the glovebox when seated in a supported vehicle. Use the configured interaction resource for ground boxes, stashes and vehicle storage at the correct end of the vehicle.
 - Drag an item, press R to rotate and release to place. Shift-click transfers between visible roots or between pockets and the backpack. Ctrl-drag splits. Right-click for actions, including give by nearby server ID and drop. Double-click equipment to equip or remove. Open a phone or weapon to expose its attachment slots.
 - 1 and 2 draw or holster weapons. R outside the inventory loads compatible ammunition from pockets. The equipped vest determines armour. Removing it sets protection to zero and leaves the remaining points on the vest. Reconnecting still revives a dead player. Inventory does not record a death flag.
 - With ManageInventory, select F10 → Online players → yourself or another loaded player → Manage inventory. Owners have access by default. Set ManageInventory in ewe-core/config/roles.lua for a whole role or use an account override. Add items by definition name and quantity. Right-click to remove a quantity. Removing a container also removes its contents. Only owners may manage another owner.
@@ -16,7 +16,7 @@ Inventory uses ewe-ui for the right-click menu, input forms, confirmations and f
 
 Hats and glasses stay on during combat. The inventory restores missing equipped props after vehicle or appearance changes. Unequip them through the inventory to remove them.
 
-The server creates a shared box just in front of the player for each drop. Press E near it to open the contents. The box is removed when emptied, when it expires or when the resource stops. Set `Config.DropModel` and `Config.DropMinutes` in config/main.lua to change the model and lifetime. Restarting the inventory clears active drops.
+The server creates a shared box just in front of the player for each drop. The box is removed when emptied, when it expires or when the resource stops. Set `Config.DropModel` and `Config.DropMinutes` in config/main.lua to change the model and lifetime. Restarting the inventory clears active drops.
 
 ## Configuration
 
@@ -91,6 +91,23 @@ For a named attachment slot use `Slots={sim={Label='SIM card',Accepts={'sim_card
 
 ### Storage and targets
 
+Start your interaction resource in server.cfg. Inventory selects the first running provider in
+`Config.Interactions` (config/main.lua). The default order is `ox_target`, then `gem_interaction`.
+For ox_target, start its required ox_lib dependency first. For GEM, the interaction key and door
+controls belong to GEM. Inventory adds a separate action to access storage.
+The interaction follows `handle_boot` when present. Otherwise it estimates the moving
+lid edge from the boot or bonnet hinge and opening angle. Models without either
+bone use the centre of the corresponding end. Inventory takes priority when GEM's
+built-in door action shares the same point.
+Starting, stopping or restarting providers refreshes targets automatically.
+With no provider, inventory keeps its exports and TAB functionality, with no nearby key prompt.
+
+Registered coordinate and network entity stashes automatically get nearby interactions.
+The server shares their IDs and labels with nearby players in the same routing bucket.
+Access is checked on the server when opening and using storage. Set `Interaction=false`
+for private locations or if your resource supplies its own target. Access-only stashes
+without a physical location always need a custom interaction.
+
 ```lua
 local inv=exports['ewe-inventory']
 inv:RegisterStash({
@@ -106,6 +123,14 @@ inv:RegisterStash({
 -- A client target can then call exports['ewe-inventory']:OpenInventory('evidence_01').
 ```
 
+To support another provider, add a Lua file under `client/interactions/` and include its
+resource name in `Config.Interactions`. The manifest loads these files automatically.
+Define `InventoryInteractions.adapters[resourceName]` with two functions, each returning
+a cleanup function. Follow the existing adapters for callback signatures.
+
+- `trunk()` registers the vehicle action using `canOpenTrunk(vehicle)` and `openTrunk(vehicle)` on `InventoryInteractions`.
+- `storage(entry)` registers a local entity handle or coordinate point. Use `entry.entity` first, then `entry.coords`. Pass through `id`, `label`, `distance`, `canInteract` and `open`. Release provider NUI focus before opening.
+
 Access callbacks must return true and should perform quick permission checks without calling back into the locked inventory. Coordinate stashes default to bucket zero. Entity storage tracks its entity and routing bucket. Register it again when the object is recreated. Stash IDs use letters, digits, underscores and hyphens. Keep registration trusted and server-side. Use Persistent=false for temporary storage. CreateInventory takes the same definition without requiring a location and is for server-only storage.
 
 ```lua
@@ -117,6 +142,14 @@ local ok,reason=inv:AddItem(trunk,'apple',2)
 -- Client target with a local handle
 -- exports['ewe-inventory']:OpenVehicle(vehicle,'trunk')
 ```
+
+After the server approves trunk access, inventory uses the ewe-core door exports
+to open the boot (door 5) or the bonnet (door 4 for `front = true`). The lid
+closes when the last viewer closes storage, switches inventories, loses access
+or disconnects. Both providers use `Config.TrunkDistance` in config/vehicles.lua
+(1.5 metres). Walk-away checks allow an extra 25 cm at the fixed cargo opening
+so lifting the lid does not close the inventory. Gloveboxes leave the doors alone. Target adapters only need to
+request the inventory. They should leave lid control to the server.
 
 Register a permanent VIN before allowing storage access. Only one live vehicle may use a VIN. A non-empty temporary store blocks conversion. A plate or network ID is never used as the persistent identity. Re-register live vehicles on inventory restart.
 

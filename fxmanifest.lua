@@ -11,7 +11,9 @@ version '0.0.1'
 -- Manifest
 client_scripts {
     'client/equipment.lua',
-    'client/main.lua'
+    'client/main.lua',
+    'client/interactions.lua',
+    'client/interactions/*.lua'
 }
 
 shared_scripts {

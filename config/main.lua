@@ -7,9 +7,17 @@ Config.Language = 'en-NZ' -- Matches a file in locales. The accent colour comes 
 -- Default Key Bindings
 -- Players can change existing bindings in Settings > Key Bindings > FiveM.
 Config.Key      = 'TAB' -- Open inventory or access the glovebox while seated
-Config.Interact = 'E'   -- Open a nearby trunk or ground drop
 Config.Main     = '1'   -- Draw or holster the main weapon
 Config.Secondary = '2'  -- Draw or holster the secondary weapon
+
+-- World interactions (trunks, ground drops and stashes)
+-- The first running resource in this list handles all world interactions.
+-- Keep just one entry to require that provider, or use {} for your own exports-only setup.
+-- Configure the interaction key in the provider. Inventory has no nearby key binding.
+Config.Interactions = {
+    'ox_target',
+    'gem_interaction',
+}
 
 -- Player Storage
 -- Width is the number of columns. Height is the number of rows.
