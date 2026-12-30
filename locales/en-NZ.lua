@@ -10,6 +10,7 @@ InventoryLocales['en-NZ']={
     INVALID='That item cannot go there.',STALE='Inventory changed. Please try again.',
     BUSY='Inventory is busy.',FAILED='Could not save your inventory. Please try again.',
     MISSING='Item unavailable.',EXPIRED='That item has expired.',EMPTY='No matching ammunition.',
+    MAGAZINE_FULL='The magazine is already full.',
     UNKNOWN='Item definition unavailable.',NO_USE='This item has no use action.',
     BROKEN='This item is broken.',NOT_READY='Inventory is loading.'
 }

@@ -5,8 +5,7 @@ local function send(src,event,...)
     TriggerClientEvent('ewe-inventory:'..event,src,...)
 end
 local function canManage(src,target)
-    return target and I.players[target] and I.core:HasPermission(src,'ManageInventory')
-        and (src==target or I.core:GetRole(target)~='owner' or I.core:GetRole(src)=='owner')
+    return target and I.players[target] and I.core:CanManagePlayer(src,target,'ManageInventory')
 end
 local function personal(src)
     if admins[src] then return canManage(src,admins[src]) and I.players[admins[src]] end
@@ -94,7 +93,7 @@ local function equipment(src,r,reset)
         local d=I.defs[v.name]
         if v.slot and d then
             local part={id=v.id,look=d.Appearance,weapon=d.Weapon,back=d.Back,ammo=v.meta.ammunition,
-                tint=v.meta.tint,components={}}
+                magazine=v.magazine or 0,tint=v.meta.tint,components={}}
             if v.inside then
                 for _,mod in ipairs(v.inside.items) do
                     local component=d.Components and d.Components[mod.name]
@@ -185,12 +184,17 @@ local function usable(v)
     check(not v.meta.durability or v.meta.durability>0,'BROKEN')
     return d
 end
-local function reload(r,v)
+local function reload(r,v,remaining)
     local d=usable(v)
     check(d.Ammo and v.slot and I.equipped(r,v.slot)==v)
+    -- Account for shots since the last periodic report in the same transaction.
+    if remaining~=nil then
+        check(remaining==0 or I.int(remaining,d.Clip))
+        v.meta.ammunition=math.min(v.meta.ammunition,remaining)
+    end
     local need=d.Clip-v.meta.ammunition
     local initial=need
-    check(need>0,'FULL')
+    check(need>0,'MAGAZINE_FULL')
     for i=#r.items,1,-1 do
         local ammo=r.items[i]
         if ammo.name==d.Ammo and not ammo.slot then
@@ -203,6 +207,8 @@ local function reload(r,v)
         end
     end
     check(need<initial,'EMPTY')
+    -- Old shot reports must never overwrite a newly loaded magazine.
+    v.magazine=(v.magazine or 0)+1
 end
 guard('action',function(src,d)
     check(type(d)=='table')
@@ -270,24 +276,24 @@ guard('weapon',function(src,slot)
     else drawn[src]={id=v.id,slot=slot} end
     equipment(src,r)
 end,300)
-guard('ammo',function(src,id,n)
+guard('ammo',function(src,id,n,magazine)
     check(n==0 or I.int(n,999))
     local hand=drawn[src]
     if not hand or hand.id~=id then return end
     local ok,err=I.run(src,nil,'sync',src,function(r)
         local v=check(I.equipped(r,hand.slot),'MISSING')
-        check(v.id==id and n<=v.meta.ammunition)
+        check(v.id==id and magazine==(v.magazine or 0) and n<=v.meta.ammunition,'STALE')
         v.meta.ammunition=n
     end)
-    check(ok,err)
+    if err~='STALE' then check(ok,err) end
 end,40)
-guard('reload',function(src)
+guard('reload',function(src,id,remaining,magazine)
     local hand=drawn[src]
-    if not hand then return end
+    check(hand and hand.id==id and remaining~=nil,'STALE')
     local ok,err=I.run(src,nil,'reload',src,function(r)
         local v=check(I.equipped(r,hand.slot),'MISSING')
-        check(v.id==hand.id)
-        reload(r,v)
+        check(drawn[src]==hand and v.id==id and magazine==(v.magazine or 0),'STALE')
+        reload(r,v,remaining)
     end)
     check(ok,err)
 end,500)

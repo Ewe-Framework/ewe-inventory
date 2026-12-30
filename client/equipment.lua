@@ -58,16 +58,74 @@ local function animation(draw)
     end)
 end
 local function unarm()
-    if hand then RemoveWeaponFromPed(PlayerPedId(),hand.hash) end
+    if not hand then return end
+    local player=PlayerPedId()
+    SetCurrentPedWeapon(player,joaat('WEAPON_UNARMED'),true)
+    RemoveWeaponFromPed(player,hand.hash)
+    SetWeaponsNoAutoswap(false)
+    SetWeaponsNoAutoreload(false)
     hand,reported=nil,nil
 end
+-- Spare rounds are inventory items. GTA's total must equal the one loaded clip.
+local function loadClip(player,hash,count)
+    SetPedAmmo(player,hash,count)
+    local ok,clip=GetAmmoInClip(player,hash)
+    if not ok or clip~=count then SetAmmoInClip(player,hash,count) end
+    if GetAmmoInPedWeapon(player,hash)~=count then SetPedAmmo(player,hash,count) end
+    reported=count
+end
+local function rounds()
+    local player=PlayerPedId()
+    if not hand or not HasPedGotWeapon(player,hand.hash,false) then return end
+    local ok,clip=GetAmmoInClip(player,hand.hash)
+    local total=GetAmmoInPedWeapon(player,hand.hash)
+    if not ok and total~=0 then return end
+    local count=math.min(reported,ok and clip or 0)
+    if total>count then SetPedAmmo(player,hand.hash,count) end
+    return count
+end
 local function report()
-    if not hand or not HasPedGotWeapon(PlayerPedId(),hand.hash,false) then return end
-    local count=GetAmmoInPedWeapon(PlayerPedId(),hand.hash)
-    if count<reported then
+    if hand and hand.reload then return end
+    local count=rounds()
+    if count and count<reported then
         reported=count
-        TriggerServerEvent('ewe-inventory:ammo',hand.id,count)
+        TriggerServerEvent('ewe-inventory:ammo',hand.id,count,hand.magazine)
     end
+end
+local function startReload(player,count)
+    local current=rounds()
+    if not current or current>=count or IsEntityDead(player) then
+        return loadClip(player,hand.hash,count)
+    end
+    -- Only the rounds just paid for enter GTA's reserve during the animation.
+    hand.reload={player=player,count=count,start=GetGameTimer()}
+    AddAmmoToPed(player,hand.hash,count-current)
+    TaskReloadWeapon(player,true)
+end
+local function updateReload(player,now)
+    local reload=hand.reload
+    if player~=reload.player or not HasPedGotWeapon(player,hand.hash,false) then
+        hand.reload=nil
+        return
+    end
+    local elapsed=now-reload.start
+    if elapsed<5000 and not IsEntityDead(player) then
+        if IsPedReloading(player) then
+            reload.started=true
+            return
+        end
+        -- Allow the task to start on a later frame, including after a draw.
+        if not reload.started and elapsed<800 then
+            if elapsed>=300 and not reload.retried then
+                reload.retried=true
+                MakePedReload(player)
+            end
+            return
+        end
+    end
+    -- A blocked or interrupted task must not lose the committed magazine.
+    hand.reload=nil
+    loadClip(player,hand.hash,reload.count)
 end
 RegisterNetEvent('ewe-inventory:equipment',function(list,slot,protection)
     if source~=65535 then return end
@@ -83,6 +141,8 @@ RegisterNetEvent('ewe-inventory:equipment',function(list,slot,protection)
     local hash=joaat(weapon.weapon)
     if not hand then
         animation(true)
+        SetWeaponsNoAutoswap(true)
+        SetWeaponsNoAutoreload(true)
         GiveWeaponToPed(ped,hash,0,false,true)
         SetCurrentPedWeapon(ped,hash,true)
         hand={id=weapon.id,hash=hash,components={}}
@@ -91,14 +151,21 @@ RegisterNetEvent('ewe-inventory:equipment',function(list,slot,protection)
     hand.components=weapon.components
     for _,v in ipairs(hand.components) do GiveWeaponComponentToPed(ped,hash,joaat(v)) end
     SetPedWeaponTintIndex(ped,hash,weapon.tint or 0)
-    if not reported or weapon.ammo~=hand.serverAmmo then
-        if not reported or weapon.ammo>hand.serverAmmo or weapon.ammo<reported then
-            SetPedAmmo(ped,hash,weapon.ammo)
-            SetAmmoInClip(ped,hash,weapon.ammo)
-            reported=weapon.ammo
-        end
-        hand.serverAmmo=weapon.ammo
+    if hand.magazine~=weapon.magazine then
+        local drawn=hand.magazine~=nil
+        hand.magazine=weapon.magazine
+        hand.reloadUntil,hand.reload=nil,nil
+        if GetSelectedPedWeapon(ped)~=hash then SetCurrentPedWeapon(ped,hash,true) end
+        if drawn then startReload(ped,weapon.ammo)
+        else loadClip(ped,hash,weapon.ammo) end
+    elseif weapon.ammo~=hand.serverAmmo and (weapon.ammo>hand.serverAmmo or weapon.ammo<reported) then
+        hand.reload=nil
+        loadClip(ped,hash,weapon.ammo)
     end
+    hand.serverAmmo=weapon.ammo
+end)
+RegisterNetEvent('ewe-inventory:error',function()
+    if source==65535 and hand then hand.reloadUntil=nil end
 end)
 for i,slot in ipairs({'main','secondary'}) do
     local cmd='ewe_weapon_'..slot
@@ -109,19 +176,56 @@ for i,slot in ipairs({'main','secondary'}) do
     end,false)
     RegisterKeyMapping(cmd,'EWE • '..slot..' weapon','keyboard',i==1 and C.Main or C.Secondary)
 end
+-- Keep GTA's weapon selector separate from EWE's command bindings and ammo loop.
+-- Only block weapon inputs, leaving NUI scrolling and camera controls available.
 CreateThread(function()
-    local nextSample=0
     while true do
         if gear then
+            for n=14,17 do DisableControlAction(0,n,true) end
             DisableControlAction(0,37,true)
             for n=157,165 do DisableControlAction(0,n,true) end
+            DisableControlAction(0,261,true)
+            DisableControlAction(0,262,true)
+            HideHudComponentThisFrame(19) -- Weapon wheel
+            HideHudComponentThisFrame(20) -- Weapon stats
+            HudWeaponWheelIgnoreSelection()
+        end
+        Wait(0)
+    end
+end)
+CreateThread(function()
+    local nextSample,nextReload=0,0
+    while true do
+        if gear then
             if hand then
+                local player=PlayerPedId()
+                local now=GetGameTimer()
+                -- R also maps to light melee and the alternate melee control.
                 DisableControlAction(0,45,true)
-                if IsDisabledControlJustPressed(0,45) and not IsNuiFocused() then
-                    report()
-                    TriggerServerEvent('ewe-inventory:reload')
+                DisableControlAction(0,140,true)
+                DisableControlAction(0,263,true)
+                if not IsEntityDead(player) and not IsPedInAnyVehicle(player,false)
+                    and GetSelectedPedWeapon(player)~=hand.hash and IsPedArmed(player,4) then
+                    DisablePlayerFiring(PlayerId(),true)
+                    SetCurrentPedWeapon(player,hand.hash,true)
                 end
-                if GetGameTimer()>nextSample then report() nextSample=GetGameTimer()+150 end
+                if hand.reloadUntil and now>=hand.reloadUntil then hand.reloadUntil=nil end
+                if not hand.reload and not hand.reloadUntil and now>=nextReload and IsDisabledControlJustPressed(0,45)
+                    and not IsNuiFocused() and not IsEntityDead(player) then
+                    local count=rounds()
+                    if count then
+                        nextReload=now+500
+                        hand.reloadUntil=now+1500
+                        TriggerServerEvent('ewe-inventory:reload',hand.id,count,hand.magazine)
+                    end
+                end
+                if hand.reload or hand.reloadUntil then
+                    DisablePlayerFiring(PlayerId(),true)
+                    if hand.reload then updateReload(player,now) end
+                elseif now>nextSample then
+                    report()
+                    nextSample=now+150
+                end
             end
             Wait(0)
         else Wait(300) end
