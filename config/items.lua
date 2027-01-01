@@ -33,6 +33,11 @@ Config.Items = {
         Width = 1, Height = 1,
         Stackable = true, MaxStack = 1000000,
     },
+    ['cash_usd'] = {
+        Label = 'US Dollars',
+        Width = 1, Height = 1,
+        Stackable = true, MaxStack = 1000000,
+    },
     ['paperclip'] = {
         Label = 'Paper clips',
         Width = 1, Height = 1,

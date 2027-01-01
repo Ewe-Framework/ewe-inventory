@@ -311,6 +311,13 @@ local function join(src,char)
     I.sendDrops(src)
     TriggerEvent('ewe-inventory:loaded',src,char)
 end
+AddEventHandler('ewe:jobs:changed',function(_,char)
+    for src,key in pairs(I.views) do
+        if (not char or I.players[src]=='char:'..char) and key~=personal(src) and not I.allowed(src,key) then
+            close(src)
+        end
+    end
+end)
 AddEventHandler('ewe:player:ready',function(src,char) if I.active then join(src,char) end end)
 AddEventHandler('ewe:player:leaving',function(src)
     local key=I.players[src]

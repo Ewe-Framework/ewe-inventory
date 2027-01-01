@@ -115,8 +115,7 @@ inv:RegisterStash({
     Id='evidence_01',Label='Evidence locker',Width=10,Height=12,
     Coords=vector3(452.1,-980.2,30.6),Distance=2.0,Bucket=0,
     Access=function(src,key)
-        local c=exports['ewe-core']:GetCharacter(src)
-        return c and c.job=='police'
+        return exports['ewe-core']:HasJobPermission(src,'police','AccessEvidence')
     end
 })
 -- For a networked object use Entity=serverEntity instead of Coords.

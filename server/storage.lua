@@ -52,7 +52,7 @@ function I.failure(err)
     return false,'FAILED'
 end
 -- Reserve both roots before yielding. Only publish copies after a successful commit.
-function I.run(a,b,action,actor,fn,detail)
+function I.run(a,b,action,actor,fn,detail,additional)
     if not ready then return false,'NOT_READY' end
     local ok,x,y=pcall(function() return I.key(a),I.key(b or a) end)
     if not ok then return I.failure(x) end
@@ -81,6 +81,8 @@ function I.run(a,b,action,actor,fn,detail)
             queries[#queries+1]={query='INSERT INTO ewe_inventory_logs(actor,action_name,detail) VALUES(?,?,?)',
                 values={tostring(actor or 'server'),action,json.encode({from=x,to=y,data=detail})}}
         end
+        -- Keep cash movement, account balances and ledger entries in one commit.
+        for _,query in ipairs(additional or {}) do queries[#queries+1]=query end
         if #queries>0 then I.check(MySQL.transaction.await(queries),'FAILED') end
         cache[x],cache[y]=left,right
         if action=='layout' then dirty[x]=true else dirty[x],dirty[y]=nil,nil end

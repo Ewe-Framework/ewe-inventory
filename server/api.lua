@@ -1,5 +1,6 @@
 local I=Inventory
 local function actor() return GetInvokingResource() or 'server' end
+exports('ItemExists',function(name) return I.defs[name]~=nil end)
 exports('IsReady',function(src) return I.active==true and (not src or I.players[src]~=nil) end)
 exports('RegisterItem',function(name,d) return I.define(name,d,actor()) end)
 exports('RegisterItems',function(items)
@@ -99,3 +100,14 @@ exports('ClearInventory',function(id,container)
     end)
 end)
 exports('SaveInventory',function(id) return I.run(id,nil,'sync',actor(),function() end) end)
+
+-- Only the trusted core may provide SQL to this transaction.
+exports('CommitCash',function(src,char,item,delta,queries,tx)
+    if GetInvokingResource()~='ewe-core' or not I.active or not I.int(math.abs(delta)) then return false,'DENIED' end
+    local key='char:'..char
+    if I.players[src]~=key then return false,'STALE' end
+    return I.run(key,nil,delta>0 and 'add' or 'remove','ewe-core',function(root)
+        I.check(I.players[src]==key,'STALE')
+        if delta>0 then I.add(root,item,delta) else I.remove(root,item,-delta,nil,nil,true) end
+    end,{transaction=tx,name=item,qty=math.abs(delta)},queries)
+end)
